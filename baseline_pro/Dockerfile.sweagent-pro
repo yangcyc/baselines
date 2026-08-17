@@ -1,0 +1,20 @@
+# Agent image for the SWE-bench Pro sweep: swe-agent:local plus a newer SWE-ReX.
+#
+# Why not swe-agent:local as-is: SWE-ReX brings its runtime up inside each
+# instance container by pip-installing pipx and running `pipx run swe-rex`, and
+# that cannot work in the sweap images -- python3.11-venv is absent, so pipx's
+# venv creation dies on "ensurepip is not available" (observed on NodeBB), and
+# some images additionally carry a build-time pip index pointing at a private
+# proxy that no longer answers (observed on qutebrowser).
+#
+# The released swe-rex 1.4.0 hardcodes `/bin/sh -c` for that startup command, so
+# there is no way to prepare the container first. Upstream has since made it
+# configurable (`exec_shell`), which is exactly the hook needed here, so this
+# image installs SWE-ReX from upstream master, pinned to a commit. Nothing is
+# patched or vendored -- it is the same package, one version newer than the last
+# PyPI release. Scale's own SWE-bench Pro scaffold likewise runs SWE-ReX with
+# upstream patches applied (their swerex_patches/), for the same class of reason.
+FROM swe-agent:local
+
+RUN pip install --no-cache-dir --no-deps --force-reinstall \
+    "swe-rex @ git+https://github.com/SWE-agent/SWE-ReX.git@5c995c365dfb1fd5bc56fda688be5d8538f9931f"

@@ -1,0 +1,47 @@
+# Secrets -- .env holds live Bedrock bearer tokens and API keys.
+.env
+*.pem
+*.key
+
+# Agent run outputs: trajectories and evaluator logs run to many GB per sweep.
+# The distilled per-instance results live in baseline_pro/result_csv/ instead.
+baseline_pro/*__*/
+baseline_pro/_probe*/
+baseline_pro/_smoke*/
+baseline_pro/_failed*/
+baseline_pro/_stalled/
+training_set/
+training_set_merged/
+*.traj
+*.traj.json
+preds*.json
+logs/
+
+# Regenerable inputs, ~35MB:
+#   data/instances.yaml       harness/helper_code/generate_sweagent_instances.py --dockerhub_username jefzda
+#   data/swe_bench_pro_full.csv   load_dataset('ScaleAI/SWE-bench_Pro', split='test').to_csv(...)
+baseline_pro/data/
+
+# Built artifacts, not sources:
+#   cache/swerex-python   -> make_swerex_python.sh   (~200MB portable interpreter)
+#   cache/*.tar           -> docker save             (~1.4GB image stash)
+baseline_pro/cache/
+
+# Vendored upstream checkouts. Clone these rather than committing them:
+#   harness/                 github.com/scaleapi/SWE-bench_Pro-os
+#   mini-swe-agent/          github.com/scaleapi/mini-swe-agent
+#   mini-swe-agent-upstream/ github.com/SWE-agent/mini-swe-agent
+baseline_pro/harness/
+baseline_pro/mini-swe-agent/
+baseline_pro/mini-swe-agent-upstream/
+swe-agent/
+mini-swe-agent/
+live-swe-agent/
+swebench/sweagent_src/
+swebench/.venv/
+swebench/cache/
+
+__pycache__/
+*.pyc
+.claude/
+*.zip

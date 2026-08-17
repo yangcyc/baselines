@@ -1,0 +1,14 @@
+# SWE-agent for SWE-bench Pro against Bedrock Mantle (GPT-5.x, Qwen).
+#
+# Combines the two pieces that live in separate images elsewhere:
+#   * swe-agent-pro:local -- SWE-agent with SWE-ReX from upstream master, whose
+#     `exec_shell` knob is what lets the instance containers get a working
+#     Python (the released swe-rex 1.4.0 hardcodes `/bin/sh -c`).
+#   * the Mantle bearer-token refresher, which re-mints in-process because the
+#     token is signed with ~25-minute STS credentials, and which also makes
+#     AuthenticationError retryable -- Mantle rejects a small fraction of good
+#     tokens, and SWE-agent otherwise treats that as fatal.
+FROM swe-agent-pro:local
+
+RUN pip install --no-cache-dir aws-bedrock-token-generator
+COPY sweagent_with_refresh.py /usr/local/bin/sweagent_with_refresh.py

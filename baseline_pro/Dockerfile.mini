@@ -1,0 +1,39 @@
+# Agent-side container for mini-swe-agent (Scale's fork, the one their
+# SWE-bench Pro instructions target).
+#
+# The host is Amazon Linux 2 (glibc 2.26) and cannot install this stack at all,
+# hence the container. Only the *agent* runs here: mini-swe-agent drives each
+# instance as a sibling container on the host through the mounted docker socket,
+# with `docker run ... sleep` + `docker exec`, so the docker CLI is needed.
+#
+# Note what is NOT needed: nothing is installed inside the instance images, and
+# they need no Python of their own. That is the whole reason this scaffold works
+# on the sweap images where SWE-agent's SWE-ReX runtime cannot.
+FROM python:3.12-slim-bookworm
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        git curl ca-certificates gnupg \
+    && install -m 0755 -d /etc/apt/keyrings \
+    && curl -fsSL https://download.docker.com/linux/debian/gpg \
+        -o /etc/apt/keyrings/docker.asc \
+    && chmod a+r /etc/apt/keyrings/docker.asc \
+    && echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] \
+        https://download.docker.com/linux/debian bookworm stable" \
+        > /etc/apt/sources.list.d/docker.list \
+    && apt-get update && apt-get install -y --no-install-recommends docker-ce-cli \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY mini-swe-agent /opt/mini-swe-agent
+RUN pip install --no-cache-dir -e /opt/mini-swe-agent
+
+# boto3 for litellm's native `bedrock/` provider: Claude is only reachable
+# through classic bedrock-runtime, authenticated by SigV4 from ~/.aws.
+# aws-bedrock-token-generator mints the Mantle bearer token used by the
+# OpenAI-compatible models (GPT-5.x, Qwen), which the refresher below rotates
+# in-process because that token dies with its ~25-minute STS credentials.
+RUN pip install --no-cache-dir boto3 aws-bedrock-token-generator
+
+COPY mini_token_refresh.py /usr/local/bin/mini_token_refresh.py
+
+ENV HF_HOME=/cache/hf
+WORKDIR /work

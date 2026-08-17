@@ -1,0 +1,26 @@
+# Driver container for the official SWE-bench Pro tooling.
+#
+# It runs the harness's own scripts unmodified -- generate_sweagent_instances.py,
+# gather_patches.py and swe_bench_pro_eval.py -- so the only thing this image
+# provides is their dependency set (harness/requirements.txt) and a docker CLI
+# is not even needed: the eval script talks to the daemon through the docker SDK
+# over the mounted socket, starting each instance's own sweap image as a sibling
+# container.
+#
+# The harness itself is bind-mounted, not copied in, and $ROOT is mounted at its
+# own absolute path: swe_bench_pro_eval.py's local-docker path hands
+# os.path.abspath(workspace_dir) to the daemon as a bind source, and the daemon
+# resolves that on the host, so the path has to mean the same thing on both
+# sides.
+FROM python:3.11-slim-bookworm
+
+COPY harness/requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.txt
+
+ENV HF_HOME=/cache/hf
+# Raises the docker SDK's default API timeout; see the file's docstring. It sits
+# on PYTHONPATH so CPython imports it automatically before the harness runs.
+COPY sitecustomize.py /opt/pyhooks/sitecustomize.py
+ENV PYTHONPATH=/opt/pyhooks
+
+WORKDIR /work

@@ -1,0 +1,49 @@
+# GPT-5.4 on SWE-bench Pro, via UPSTREAM mini-swe-agent.
+#
+# Merged on top of upstream's own config/benchmarks/swebench.yaml, which supplies
+# the prompts and -- importantly -- the submission mechanism: the agent writes
+# patch.txt and finishes with `cat patch.txt`, so its final output IS the patch.
+# That is why Scale's swebp.yaml cannot be used here (its agent finishes with a
+# bare echo and relies on the fork collecting the diff itself), and why this run
+# is not scaffold-identical to the Opus 4.6 / Sonnet 4.5 baselines.
+environment:
+  environment_class: docker
+  # sweap images set ENTRYPOINT ["/bin/bash"] (scaleapi/SWE-bench_Pro-os#6), so
+  # the keep-alive `sleep` would arrive as `bash sleep ...` and the container
+  # would exit at once.
+  run_args: ['--rm', '--entrypoint=']
+  # The repo lives at /app in every sweap image (upstream defaults to /testbed,
+  # which is SWE-bench's layout).
+  cwd: /app
+  # Pro repos build and test go/js/ts; upstream's 60s default truncates them.
+  timeout: 450
+  container_timeout: 4h
+  # A cold ~2GB sweap image does not pull inside the 120s default, and the
+  # instance is lost before its first model call.
+  pull_timeout: 1800
+
+agent:
+  # Matches the Opus/Sonnet runs. No cost limit: litellm has no price entry for
+  # Mantle-hosted model ids, so cost tracking cannot bind and
+  # MSWEA_COST_TRACKING=ignore_errors is set at run time.
+  step_limit: 250
+  cost_limit: 0.
+
+model:
+  # Responses-API-only on Mantle; upstream ships this class, Scale's fork does not.
+  model_class: minisweagent.models.litellm_response_model.LitellmResponseModel
+  model_name: "openai/openai.gpt-5.4"
+  model_kwargs:
+    # A model request with no client-side timeout can hang forever, and one hung
+    # request blocks its whole batch: a protonmail instance sat idle for an hour
+    # (container alive but nothing executing, box load 0.3) until the batch was
+    # killed by hand. litellm honours `timeout`, so a stuck call now fails and
+    # retries instead of stalling the sweep.
+    timeout: 900
+    # OpenAI models live under /openai/v1 on Mantle, NOT /v1.
+    api_base: "https://bedrock-mantle.us-east-2.api.aws/openai/v1"
+    reasoning:
+      effort: "medium"
+    text:
+      verbosity: "low"
+  # api_key comes from OPENAI_API_KEY, rotated in-container every 4 minutes.

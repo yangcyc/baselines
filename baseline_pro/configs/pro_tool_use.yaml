@@ -1,0 +1,109 @@
+# SWE-agent config for the SWE-bench Pro baseline.
+#
+# The agent section is Scale's config/tool_use.yaml from the scale-customizations
+# branch of their SWE-agent fork -- the scaffold they used to reproduce the
+# published Sonnet 4.5 leaderboard number -- copied verbatim, including the
+# "I've uploaded a python code repository" wording. That wording is wrong for the
+# 465 non-Python instances (280 go, 165 js, 20 ts), but changing it would make
+# our numbers incomparable to the leaderboard, so it stays as published.
+#
+# Only two things are added on top of it:
+#   * a model block (Scale passed theirs on the command line), and
+#   * cache_control history processing, which inserts Anthropic prompt-cache
+#     breakpoints. It changes no prompt content, only what gets billed at the
+#     cache-read rate, and without it a $5/instance budget buys far fewer turns.
+#
+# The instances block lives here rather than on the command line because
+# `docker_args` is a list and `--entrypoint=` has to reach the daemon as one
+# literal argument. Why it is needed at all: every sweap image sets
+# ENTRYPOINT ["/bin/bash"] (documented at scaleapi/SWE-bench_Pro-os#6), while
+# SWE-ReX starts its runtime by appending `/bin/sh -c '<cmd>'` as the container
+# *command*. With the entrypoint in place that arrives as
+# `bash /bin/sh -c '<cmd>'`, i.e. bash trying to interpret the /bin/sh binary as
+# a shell script, and the runtime never comes up. An empty --entrypoint clears
+# it so the command runs as-is. Verified by hand against the NodeBB image.
+random_delay_multiplier: 1.0
+
+instances:
+  type: file
+  # Written by the harness's own helper_code/generate_sweagent_instances.py.
+  path: /work/data/instances.yaml
+  shuffle: false
+  deployment:
+    type: docker
+    docker_args:
+      - '--entrypoint='
+      - '--memory=10g'
+    # Everything else is SWE-agent's stock docker deployment, including
+    # python_standalone_dir, which SWE-agent sets to /root by default: SWE-ReX
+    # then builds a derived image per instance with a standalone Python 3.11 and
+    # swe-rex installed into it. Only the timeout is raised, because that build
+    # does not fit in the 180s default.
+    #
+    # --entrypoint= is not a tuning knob: every sweap image sets
+    # ENTRYPOINT ["/bin/bash"] (scaleapi/SWE-bench_Pro-os#6), and SWE-ReX starts
+    # its runtime by appending a command to the image, which then arrives as
+    # `bash /bin/sh -c '<cmd>'` and never runs.
+    startup_timeout: 1800
+
+agent:
+  type: default
+  templates:
+    system_template: |-
+      You are a helpful assistant that can interact with a computer to solve tasks.
+    instance_template: |-
+      <uploaded_files>
+      {{working_dir}}
+      </uploaded_files>
+      I've uploaded a python code repository in the directory {{working_dir}}. Consider the following PR description:
+
+      <pr_description>
+      {{problem_statement}}
+      </pr_description>
+
+      Can you help me implement the necessary changes to the repository so that the requirements specified in the <pr_description> are met?
+      I've already taken care of all changes to any of the test files described in the <pr_description>. This means you DON'T have to modify the testing logic or any of the tests in any way!
+      Your task is to make the minimal changes to non-tests files in the {{working_dir}} directory to ensure the <pr_description> is satisfied.
+      Follow these steps to resolve the issue:
+      1. As a first step, it might be a good idea to find and read code relevant to the <pr_description>
+      2. Create a script to reproduce the error and execute it with `python <filename.py>` using the bash tool, to confirm the error
+      3. Edit the source code of the repo to resolve the issue
+      4. Rerun your reproduce script and confirm that the error is fixed!
+      5. Think about edgecases and make sure your fix handles them as well
+      Your thinking should be thorough and so it's fine if it's very long.
+    next_step_template: |-
+      OBSERVATION:
+      {{observation}}
+    next_step_no_output_template: |-
+      Your command ran successfully and did not produce any output.
+  tools:
+    execution_timeout: 450
+    bundles:
+      - path: tools/registry
+      - path: tools/edit_anthropic
+      - path: tools/submit
+    env_variables:
+      USE_FILEMAP: 'true'
+    enable_bash_tool: true
+    parse_function:
+      type: function_calling
+  history_processors:
+    - type: cache_control
+      last_n_messages: 2
+  model:
+    # Opus 4.6 is served by classic bedrock-runtime in us-east-1 under an
+    # UNdated id (unlike Sonnet 4.5, which needs the dated snapshot suffix).
+    # Bedrock Mantle serves no Anthropic models, so this must go through
+    # litellm's native bedrock provider, authenticated by SigV4 from ~/.aws.
+    name: bedrock/us.anthropic.claude-opus-4-6-v1
+    api_key: ''
+    # Every Claude 4+ model rejects temperature and top_p being sent together.
+    # top_p is `float | None` and is only sent when not None, so null omits it.
+    top_p: null
+    temperature: 0.0
+    per_instance_cost_limit: 5
+    per_instance_call_limit: 250
+    # 0 disables the total-spend check without disabling cost tracking; the
+    # per-instance limit is the real control here.
+    total_cost_limit: 0
+    delay: 0.0
