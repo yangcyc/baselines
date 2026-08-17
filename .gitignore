@@ -45,3 +45,7 @@ __pycache__/
 *.pyc
 .claude/
 *.zip
+
+# Sweep stdout, kept on disk for debugging but not worth versioning.
+baseline_pro/sweep_*.log
+baseline_pro/chain*.log

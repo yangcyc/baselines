@@ -36,6 +36,21 @@ instances:
     # images, and its apt step fails outright on Alpine. Measured on four
     # representative images, SWE-agent's stock default started 1 of 4.
     python_standalone_dir: ''
+    # Delete each instance's ~2GB image as soon as that instance's container
+    # stops. This is what makes a single continuous pass over all 731 instances
+    # possible: disk stays bounded by however many instances are in flight,
+    # rather than by a batch's worth of images, so there is no need to batch the
+    # agent phase and no `docker system prune -a` between batches.
+    #
+    # What that buys: batching forced a barrier -- a batch could not finish until
+    # its slowest instance did, leaving most workers idle for the tail (batch 1
+    # spent its last stretch with 4 of 40 workers busy) -- and every batch then
+    # restarted cold, with 40 concurrent 2GB pulls stalling the start for ~12
+    # minutes. Both disappear with a single pass.
+    #
+    # The cost is that grading afterwards has to re-pull each image, since it is
+    # no longer on disk.
+    remove_images: true
     startup_timeout: 900
     # Supply the interpreter from outside instead of installing one inside.
     # First branch: use the mounted portable CPython (works on every glibc
